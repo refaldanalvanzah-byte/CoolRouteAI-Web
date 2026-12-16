@@ -45,6 +45,9 @@ function App() {
   const [city, setCity] = useState(BEKASI)
   const [startText, setStartText] = useState('Lokasi Saya (GPS)')
   const [destination, setDestination] = useState('')
+  const [destinationSuggestions, setDestinationSuggestions] = useState([])
+  const [selectedDestination, setSelectedDestination] = useState(null)
+  const [showDestinationSuggestions, setShowDestinationSuggestions] = useState(false)
   const [userLocation, setUserLocation] = useState(null)
   const [destinationPlace, setDestinationPlace] = useState(null)
   const [routeInfo, setRouteInfo] = useState(null)
@@ -119,6 +122,33 @@ useEffect(() => {
       { enableHighAccuracy: true, timeout: 12000, maximumAge: 60000 }
     )
   }
+
+  
+const openGoogleMapsNavigation = () => {
+  if (!destinationPlace) {
+    setMessage('Cari rute terlebih dahulu.')
+    return
+  }
+
+  // Gunakan titik awal yang sama dengan pencarian rute
+  const origin = userLocation || {
+    lat: city.lat,
+    lon: city.lon
+  }
+
+  const params = new URLSearchParams({
+    api: '1',
+    origin: `${origin.lat},${origin.lon}`,
+    destination: `${destinationPlace.lat},${destinationPlace.lon}`,
+    travelmode: 'walking'
+  })
+
+  window.open(
+    `https://www.google.com/maps/dir/?${params.toString()}`,
+    '_blank',
+    'noopener,noreferrer'
+  )
+}
 
   const searchRoute = async (overrideDestination = destination) => {
     if (!overrideDestination.trim()) { setMessage('Masukkan alamat tujuan terlebih dahulu.'); return }
@@ -224,6 +254,61 @@ const sendChat = async () => {
 }
 
 
+const searchDestinationSuggestions = async (value) => {
+  setDestination(value)
+  setSelectedDestination(null)
+
+  if (value.trim().length < 3) {
+    setDestinationSuggestions([])
+    setShowDestinationSuggestions(false)
+    return
+  }
+
+  try {
+    const response = await fetch(
+      `https://photon.komoot.io/api/?q=${encodeURIComponent(value)}&limit=5&lat=${city.lat}&lon=${city.lon}`
+    )
+
+    const data = await response.json()
+
+    setDestinationSuggestions(data.features || [])
+    setShowDestinationSuggestions(true)
+  } catch (error) {
+    console.error('Gagal mencari alamat:', error)
+    setDestinationSuggestions([])
+  }
+}
+
+const chooseDestinationSuggestion = (place) => {
+  const props = place.properties
+  const coords = place.geometry.coordinates
+
+  const address = [
+    props.name,
+    props.street,
+    props.city || props.district,
+    props.state
+  ].filter(Boolean).filter((value, index, array) =>
+    array.indexOf(value) === index
+  ).join(', ')
+
+  setDestination(address)
+  setSelectedDestination({
+    name: address,
+    lat: coords[1],
+    lon: coords[0]
+  })
+
+  setDestinationPlace({
+    name: address,
+    lat: coords[1],
+    lon: coords[0]
+  })
+
+  setDestinationSuggestions([])
+  setShowDestinationSuggestions(false)
+}
+
   const clearHistory = () => { setHistory([]); localStorage.removeItem('coolroute-history') }
 
   return <div className="app-shell">
@@ -254,10 +339,73 @@ const sendChat = async () => {
             <div className="route-panel-head"><div><span className="eyebrow">ROUTE PLANNER</span><h2>Rencanakan rute</h2></div><button className="collapse-btn" onClick={() => setExpanded(!expanded)}>{expanded ? <ChevronUp/> : <ChevronDown/>}</button></div>
             {expanded && <>
               <label className="field-label">LOKASI AWAL</label><div className="input-wrap"><span className="origin-dot"/><input value={startText} onChange={e => setStartText(e.target.value)} aria-label="Lokasi awal"/></div>
-              <label className="field-label">LOKASI TUJUAN</label><div className="input-wrap"><MapPin size={17}/><input placeholder="Cari tempat atau alamat..." value={destination} onChange={e => setDestination(e.target.value)} onKeyDown={e => e.key === 'Enter' && searchRoute()}/><button className="search-icon" onClick={() => searchRoute()} aria-label="Cari tujuan"><Search size={17}/></button></div>
-              <button className="primary-btn" disabled={loading} onClick={() => searchRoute()}><Navigation size={17}/>{loading ? 'MENCARI RUTE...' : 'CARI RUTE PERJALANAN'}</button>
+              
+<label className="field-label">LOKASI TUJUAN</label>
+
+<div className="input-wrap">
+  <MapPin size={17}/>
+  <input
+    placeholder="Cari tempat atau alamat..."
+    value={destination}
+    onChange={e => searchDestinationSuggestions(e.target.value)}
+    onKeyDown={e => e.key === 'Enter' && searchRoute()}
+  />
+  <button
+    className="search-icon"
+    onClick={() => searchRoute()}
+    aria-label="Cari tujuan"
+  >
+    <Search size={17}/>
+  </button>
+</div>
+
+{showDestinationSuggestions && destinationSuggestions.length > 0 && (
+  <div className="suggestions-list">
+    {destinationSuggestions.map((place, index) => (
+      <button
+        key={index}
+        type="button"
+        className="suggestion-item"
+        onClick={() => chooseDestinationSuggestion(place)}
+      >
+        <MapPin size={16}/>
+        <span>
+          {[
+            place.properties.name,
+            place.properties.street,
+            place.properties.city || place.properties.district,
+            place.properties.state
+          ].filter(Boolean).join(', ')}
+        </span>
+      </button>
+    ))}
+  </div>
+)}
+
+<button
+  className="primary-btn"
+  disabled={loading}
+  onClick={() => searchRoute()}
+>
+  <Navigation size={17}/>
+  {loading ? 'MENCARI RUTE...' : 'CARI RUTE PERJALANAN'}
+</button>
+
               {message && <div className="notice"><Info size={15}/><span>{message}</span></div>}
               {routeInfo && <div className="route-result"><div className="result-title"><Route size={17}/> Rekomendasi rute {routeOptions.length>1?`· ${routeOptions.length} alternatif`:''}</div><b>{routeInfo.to}</b><div className="result-stats"><div><strong>{routeInfo.distance}</strong><small>Jarak</small></div><div><strong>{routeInfo.duration}</strong><small>Estimasi waktu</small></div></div>{routeInfo.treeProximity!==null&&routeInfo.treeProximity!==undefined?<div className="shade-metric"><div><span>Indikasi dekat pohon terpetakan</span><b>{routeInfo.treeProximity}%</b></div><div className="shade-track"><i style={{width:`${routeInfo.treeProximity}%`}}/></div><small>Indeks kenyamanan estimasi: {routeInfo.comfortScore}/100</small></div>:<div className="shade-note"><TreePine size={16}/> Data pohon OSM belum tersedia untuk rute ini.</div>}</div>}
+              
+{routeInfo && destinationPlace && (
+  <button
+    className="primary-btn"
+    onClick={openGoogleMapsNavigation}
+    style={{ marginTop: '12px' }}
+  >
+    <Navigation size={17} />
+    MULAI NAVIGASI DI GOOGLE MAPS
+    <ExternalLink size={15} />
+  </button>
+)}
+
               {routeOptions.length>0&&<div className="route-options"><div className="options-heading">PILIHAN RUTE</div>{routeOptions.map((o,i)=><button key={i} className={selectedRouteIndex===i?'route-option active':'route-option'} onClick={()=>selectRoute(i)}><span className="option-rank">{i===0&&o.comfortScore!==null?'★':i+1}</span><span className="option-copy"><b>{i===0&&o.comfortScore!==null?'Rekomendasi lebih teduh':`Alternatif ${i+1}`}</b><small>{(o.distance/1000).toFixed(1)} km · {Math.round(o.duration/60)} menit</small></span><span className="option-score">{o.treeProximity===null?'—':`${o.treeProximity}%`}</span></button>)}</div>}
               <div className="planner-tip"><Sun size={18}/><div><b>Bagaimana skor dihitung?</b><p>Estimasi memakai kedekatan titik rute dengan pohon yang dipetakan OpenStreetMap (radius 22 m), serta efisiensi jarak. Ini bukan pengukuran kanopi atau suhu aktual.</p></div></div>
             </>}
